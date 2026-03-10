@@ -1,0 +1,2242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Syd Platform POC - TPM Weekly Status Report Demo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Segoe+UI:wght@400;600;700&display=swap');
+
+        * {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        }
+
+        .task-node {
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 12px;
+            background: white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            min-width: 200px;
+        }
+
+        .task-node:hover {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            transform: translateY(-2px);
+        }
+
+        .task-node.recurring { border-color: #3b82f6; background: #eff6ff; }
+        .task-node.htil { border-color: #f97316; background: #fff7ed; }
+        .task-node.long-running { border-color: #eab308; background: #fefce8; }
+        .task-node.on-demand { border-color: #8b5cf6; background: #faf5ff; }
+        .task-node.delegated { border-color: #10b981; background: #f0fdf4; }
+        .task-node.cleanup { border-color: #6b7280; background: #f9fafb; }
+        .task-node.action-required { border-color: #ef4444; background: #fef2f2; }
+
+        .status-created { background: #f3f4f6; color: #374151; }
+        .status-in_progress { background: #3b82f6; color: white; }
+        .status-awaiting_approval { background: #f97316; color: white; }
+        .status-complete { background: #10b981; color: white; }
+        .status-needs_attention { background: #ef4444; color: white; }
+        .status-skipped { background: #9ca3af; color: white; }
+
+        .chat-message {
+            margin: 12px 0;
+            padding: 12px 16px;
+            border-radius: 8px;
+            max-width: 80%;
+            animation: slideIn 0.3s ease;
+        }
+
+        .chat-message.user {
+            background: #3b82f6;
+            color: white;
+            margin-left: auto;
+        }
+
+        .chat-message.dw {
+            background: #f3f4f6;
+            color: #1f2937;
+        }
+
+        .chat-message.system {
+            background: #e0e7ff;
+            color: #1f2937;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .executing {
+            animation: pulse 1.5s infinite;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .artifact-badge {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            background: #3b82f6;
+            color: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        /* Graph visualization styles */
+        .graph-container {
+            position: relative;
+            padding: 40px 20px;
+        }
+
+        .graph-row {
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            gap: 20px;
+            margin-bottom: 40px;
+            position: relative;
+        }
+
+        .graph-connector {
+            position: absolute;
+            border-left: 2px solid #cbd5e1;
+            height: 40px;
+            top: -40px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .graph-connector-horizontal {
+            position: absolute;
+            border-top: 2px solid #cbd5e1;
+            width: 100%;
+            top: -20px;
+            left: 0;
+        }
+
+        .subtask-container {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-top: 20px;
+        }
+
+        .subtask-node {
+            min-width: 150px;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="app" class="min-h-screen">
+        <!-- Navigation Header -->
+        <header class="bg-white border-b border-gray-200 px-6 py-4">
+            <div class="max-w-7xl mx-auto flex items-center justify-between">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-900">Syd Platform POC</h1>
+                    <p class="text-sm text-gray-600">TPM Weekly Status Report Demo</p>
+                </div>
+                <div class="flex gap-4">
+                    <button onclick="resetDemo()" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200">
+                        Reset Demo
+                    </button>
+                    <button onclick="nextPhase()" id="nextBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        Start Demo
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Progress Indicator -->
+        <div class="bg-white border-b border-gray-200 px-6 py-3">
+            <div class="max-w-7xl mx-auto">
+                <div class="flex items-center justify-between text-sm">
+                    <div id="phase-0" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Hire</div>
+                        <div class="text-gray-500">Request AI Teammate</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-1" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Onboard</div>
+                        <div class="text-gray-500">Org Hierarchy</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-2" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Setup</div>
+                        <div class="text-gray-500">Agent Config</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-3" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Intent</div>
+                        <div class="text-gray-500">Assign Goal</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-4" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Plan</div>
+                        <div class="text-gray-500">Task Graph</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-5" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Execute</div>
+                        <div class="text-gray-500">Run Tasks</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-6" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Artifacts</div>
+                        <div class="text-gray-500">View Results</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-7" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Goals</div>
+                        <div class="text-gray-500">Parallel Work</div>
+                    </div>
+                    <div class="text-gray-300">→</div>
+                    <div id="phase-8" class="flex-1 text-center phase-indicator">
+                        <div class="font-semibold">Week 2</div>
+                        <div class="text-gray-500">Learning</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <main class="max-w-7xl mx-auto px-6 py-8">
+            <div id="content"></div>
+        </main>
+
+        <!-- Approval Modal -->
+        <div id="approvalModal" class="modal">
+            <div class="bg-white rounded-lg shadow-xl p-6 max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+                <h3 class="text-xl font-bold mb-4" id="modalTitle"></h3>
+                <div id="modalContent" class="mb-6"></div>
+                <div class="flex gap-3 justify-end" id="modalActions">
+                    <button onclick="rejectApproval()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                        Reject
+                    </button>
+                    <button onclick="approveApproval()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        Approve
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== DATA MODELS ====================
+
+        const agents = {
+            research: {
+                id: 'research-agent',
+                name: 'Research Agent',
+                type: 'researcher',
+                icon: '🔍',
+                capabilities: ['Stakeholder discovery', 'Resource identification', 'Data gathering']
+            },
+            email: {
+                id: 'email-agent',
+                name: 'Email Agent',
+                type: 'email',
+                icon: '✉️',
+                capabilities: ['Email automation', 'Response tracking', 'Follow-ups']
+            },
+            reporter: {
+                id: 'reporter-agent',
+                name: 'Reporter Agent',
+                type: 'reporter',
+                icon: '📝',
+                capabilities: ['Document drafting', 'Loop integration', 'Report generation']
+            },
+            ado: {
+                id: 'ado-agent',
+                name: 'ADO Creator Agent',
+                type: 'ado',
+                icon: '📊',
+                capabilities: ['Azure DevOps integration', 'Work item creation', 'Epic management']
+            }
+        };
+
+        const stakeholders = [
+            { id: 'alice', name: 'Alice Chen', email: 'alice@example.com', role: 'Engineering Lead' },
+            { id: 'bob', name: 'Bob Martinez', email: 'bob@example.com', role: 'Design Lead' },
+            { id: 'carol', name: 'Carol Wong', email: 'carol@example.com', role: 'Product Manager' },
+            { id: 'david', name: 'David Kim', email: 'david@example.com', role: 'QA Lead' },
+            { id: 'eve', name: 'Eve Patel', email: 'eve@example.com', role: 'DevOps Lead' }
+        ];
+
+        const week1QandA = [
+            { from: 'Sarah (PM)', question: 'What is the timeline for authentication module completion?', answer: 'Authentication module is 80% complete, targeting completion by end of week' },
+            { from: 'Mike (Eng)', question: 'Are there any blockers for the design implementation?', answer: 'No blockers, designs approved and implementation in progress' },
+            { from: 'Lisa (QA)', question: 'Why is test coverage only at 75%?', answer: 'New features added this sprint, QA team targeting 85% by next week' },
+            { from: 'Tom (DevOps)', question: 'What is Eve working on? No update received.', answer: 'Eve was OOO, following up separately' }
+        ];
+
+        const week1Tasks = [
+            {
+                id: 'T0',
+                name: 'Weekly Status Report Assignment',
+                description: 'Recurring task to send weekly status reports for Project Syd',
+                type: 'recurring',
+                assignedTo: 'dw',
+                status: 'created',
+                dependencies: [],
+                subtasks: [],
+                artifacts: [],
+                duration: 0
+            },
+            {
+                id: 'T1',
+                name: 'Research Stakeholders & Resources',
+                description: 'Identify key stakeholders for Project Syd status reports',
+                type: 'delegated',
+                assignedTo: 'agent',
+                assignedAgent: 'research-agent',
+                status: 'created',
+                dependencies: ['T0'],
+                subtasks: [],
+                artifacts: [],
+                duration: 3000
+            },
+            {
+                id: 'T2',
+                name: 'Approval Gate - Stakeholder List',
+                description: 'Manager reviews and approves stakeholder list before outreach',
+                type: 'htil',
+                assignedTo: 'manager',
+                status: 'created',
+                dependencies: ['T1'],
+                subtasks: [],
+                artifacts: [],
+                duration: 0
+            },
+            {
+                id: 'T3',
+                name: 'Collect Status Updates (Async)',
+                description: 'Send emails to stakeholders and collect their status updates asynchronously',
+                type: 'on-demand',
+                assignedTo: 'agent',
+                assignedAgent: 'email-agent',
+                status: 'created',
+                dependencies: ['T2'],
+                subtasks: [
+                    { id: 'T3.1', name: 'Email Alice Chen', stakeholder: 'alice', status: 'created', response: 'Authentication module 80% complete, on track' },
+                    { id: 'T3.2', name: 'Email Bob Martinez', stakeholder: 'bob', status: 'created', response: 'UI designs approved, implementing this week' },
+                    { id: 'T3.3', name: 'Email Carol Wong', stakeholder: 'carol', status: 'created', response: 'Beta testing scheduled for next Friday' },
+                    { id: 'T3.4', name: 'Email David Kim', stakeholder: 'david', status: 'created', response: 'Test coverage at 75%, targeting 85%' },
+                    { id: 'T3.5', name: 'Email Eve Patel', stakeholder: 'eve', status: 'created', response: null }
+                ],
+                artifacts: [],
+                duration: 5000
+            },
+            {
+                id: 'T3.B',
+                name: 'Create/Update ADO Epic & Work Items',
+                description: 'Create ADO epic for Project Syd and work items from stakeholder updates',
+                type: 'delegated',
+                assignedTo: 'agent',
+                assignedAgent: 'ado-agent',
+                status: 'created',
+                dependencies: ['T3'],
+                subtasks: [],
+                artifacts: [],
+                duration: 4000
+            },
+            {
+                id: 'T4',
+                name: 'Draft Report in Loop',
+                description: 'Create draft status report in Microsoft Loop for collaborative review',
+                type: 'delegated',
+                assignedTo: 'agent',
+                assignedAgent: 'reporter-agent',
+                status: 'created',
+                dependencies: ['T3.B'],
+                subtasks: [],
+                artifacts: [],
+                duration: 4000
+            },
+            {
+                id: 'T3.A',
+                name: 'Review Needs Attention Tasks',
+                description: 'Manager reviews any tasks requiring attention before approving report (async responses)',
+                type: 'action-required',
+                assignedTo: 'manager',
+                status: 'created',
+                dependencies: ['T4'],
+                subtasks: [],
+                artifacts: [],
+                duration: 0
+            },
+            {
+                id: 'T4.R',
+                name: 'Review & Approve Draft + Distribution List',
+                description: 'Manager reviews Loop draft, handles exceptions, defines distribution list, and approves for sending',
+                type: 'htil',
+                assignedTo: 'manager',
+                status: 'created',
+                dependencies: ['T3.A'],
+                subtasks: [],
+                artifacts: [],
+                duration: 0
+            },
+            {
+                id: 'T5',
+                name: 'Send Final Report',
+                description: 'Send final status report to approved distribution list',
+                type: 'on-demand',
+                assignedTo: 'agent',
+                assignedAgent: 'email-agent',
+                status: 'created',
+                dependencies: ['T4.R'],
+                subtasks: [],
+                artifacts: [],
+                duration: 2000
+            },
+            {
+                id: 'T5.Q',
+                name: 'Q&A Session',
+                description: 'Broad group asks questions about the report, DW answers and captures insights',
+                type: 'long-running',
+                assignedTo: 'dw',
+                status: 'created',
+                dependencies: ['T5'],
+                subtasks: [],
+                artifacts: [],
+                duration: 6000
+            },
+            {
+                id: 'T6',
+                name: 'Save Artifacts & Insights',
+                description: 'Archive artifacts and Q&A insights as organizational assets for future use',
+                type: 'cleanup',
+                assignedTo: 'platform',
+                status: 'created',
+                dependencies: ['T5.Q'],
+                subtasks: [],
+                artifacts: [],
+                duration: 1000
+            }
+        ];
+
+        // ==================== STATE ====================
+
+        let currentPhase = -1;
+        let currentTaskGraph = JSON.parse(JSON.stringify(week1Tasks));
+        let executionEvents = [];
+        let artifacts = [];
+        let conversationMessages = [];
+        let executionTimer = null;
+        let isWeek2 = false;
+        let distributionList = [];
+        let selectedAgents = [];
+
+        // ==================== PHASE RENDERING ====================
+
+        function renderPhase0() {
+            return `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <h2 class="text-3xl font-bold mb-6">Phase 0: Request Agent User Provisioning</h2>
+                    <p class="text-gray-600 mb-8">As a hiring manager, submit a request to your Security Admin to provision a new M365 Agent User</p>
+
+                    <div class="bg-purple-50 border-2 border-purple-200 rounded-lg p-4 mb-6">
+                        <div class="flex items-start gap-3">
+                            <div class="text-3xl">👤→🔐</div>
+                            <div>
+                                <h3 class="font-bold text-lg mb-1">Request Flow</h3>
+                                <p class="text-sm text-gray-700">
+                                    <strong>From:</strong> Mine Tokus (Hiring Manager) - minetok@microsoft.com<br>
+                                    <strong>To:</strong> Security Admin Team<br>
+                                    <strong>Request:</strong> Provision new M365 Agent User for Project Syd
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-6 mb-6">
+                        <div class="bg-blue-50 border-2 border-blue-200 rounded-lg p-6">
+                            <h3 class="text-xl font-bold mb-4">📝 Agent User Details</h3>
+                            <div class="space-y-3 text-sm">
+                                <div>
+                                    <strong>Display Name:</strong> Project Assistant (PA)
+                                </div>
+                                <div>
+                                    <strong>Purpose:</strong> Automate recurring tasks for Project Syd
+                                </div>
+                                <div>
+                                    <strong>Responsibilities:</strong>
+                                    <ul class="mt-2 space-y-1 ml-4">
+                                        <li>• Coordinate weekly status reports</li>
+                                        <li>• Gather updates from stakeholders via email</li>
+                                        <li>• Create and maintain ADO work items</li>
+                                        <li>• Draft reports in Microsoft Loop</li>
+                                        <li>• Facilitate Q&A sessions</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <strong>Manager:</strong> Mine Tokus (minetok@microsoft.com)
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-purple-50 border-2 border-purple-200 rounded-lg p-6">
+                            <h3 class="text-xl font-bold mb-4">🔐 Required Permissions</h3>
+                            <div class="space-y-3 text-sm">
+                                <div class="bg-white rounded p-3 border border-purple-200">
+                                    <strong>Microsoft Graph API:</strong>
+                                    <ul class="mt-2 space-y-1 ml-4">
+                                        <li>✓ <code class="bg-gray-100 px-2 py-1 rounded">Mail.Send</code></li>
+                                        <li>✓ <code class="bg-gray-100 px-2 py-1 rounded">Mail.Read</code></li>
+                                        <li>✓ <code class="bg-gray-100 px-2 py-1 rounded">User.Read.All</code></li>
+                                        <li>✓ <code class="bg-gray-100 px-2 py-1 rounded">Files.ReadWrite.All</code></li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white rounded p-3 border border-purple-200">
+                                    <strong>Azure DevOps:</strong>
+                                    <ul class="mt-2 space-y-1 ml-4">
+                                        <li>✓ <code class="bg-gray-100 px-2 py-1 rounded">Work Items (Read, Write)</code></li>
+                                        <li>✓ <code class="bg-gray-100 px-2 py-1 rounded">Project (Read)</code></li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white rounded p-3 border border-purple-200">
+                                    <strong>Microsoft Loop:</strong>
+                                    <ul class="mt-2 space-y-1 ml-4">
+                                        <li>✓ <code class="bg-gray-100 px-2 py-1 rounded">Loop.ReadWrite</code></li>
+                                    </ul>
+                                </div>
+                                <div class="text-xs text-purple-700 mt-3">
+                                    * Standard M365 user permissions - no elevated access required
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-green-50 border-2 border-green-200 rounded-lg p-4 mb-6">
+                        <div class="flex items-center gap-3">
+                            <div class="text-3xl">✉️</div>
+                            <div>
+                                <div class="font-bold text-green-800 mb-1">Request Submitted to Security Admin</div>
+                                <div class="text-sm text-gray-700">Your request to provision <strong>pays@microsoft.com</strong> with the specified permissions has been submitted for approval.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-3 justify-end">
+                        <button onclick="nextPhase()" class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
+                            View Approval & Onboarding →
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase1() {
+            return `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <h2 class="text-3xl font-bold mb-6">Phase 1: Agent User Provisioned</h2>
+                    <p class="text-gray-600 mb-8">Security Admin approved your request and provisioned the M365 Agent User</p>
+
+                    <div class="bg-green-50 border-2 border-green-200 rounded-lg p-6 mb-6">
+                        <div class="flex items-start gap-3 mb-4">
+                            <span class="text-3xl">✅</span>
+                            <div>
+                                <div class="font-bold text-green-800 text-xl mb-2">Request Approved - Agent User Provisioned</div>
+                                <div class="text-sm text-gray-700 space-y-1">
+                                    <div><strong>Agent User:</strong> pays@microsoft.com</div>
+                                    <div><strong>Status:</strong> <span class="text-green-600">Active and Ready</span></div>
+                                    <div><strong>Capabilities:</strong></div>
+                                    <ul class="ml-4 mt-1 space-y-1">
+                                        <li>✓ Can receive and send emails</li>
+                                        <li>✓ Can receive Teams messages and participate in chats</li>
+                                        <li>✓ Visible in organization directory (GAL)</li>
+                                        <li>✓ Appears in org chart with reporting structure</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-gray-50 border-2 border-gray-200 rounded-lg p-8">
+                        <h3 class="text-xl font-bold mb-6 text-center">📊 Organization Explorer</h3>
+
+                        <!-- Manager Level -->
+                        <div class="flex justify-center mb-8">
+                            <div class="bg-white border-2 border-blue-600 rounded-lg p-4 shadow-lg" style="width: 280px;">
+                                <div class="flex items-center gap-3 mb-3">
+                                    <div class="w-14 h-14 bg-gradient-to-br from-blue-500 to-blue-700 rounded-full flex items-center justify-center text-2xl text-white font-bold">
+                                        MT
+                                    </div>
+                                    <div class="flex-1">
+                                        <div class="font-bold text-lg">Mine Tokus</div>
+                                        <div class="text-sm text-gray-600">Product Manager</div>
+                                    </div>
+                                </div>
+                                <div class="text-xs text-gray-500 border-t pt-2">
+                                    <div>📧 minetok@microsoft.com</div>
+                                    <div>👥 Manager - 4 Direct Reports</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Connection Line -->
+                        <div class="flex justify-center mb-2">
+                            <div class="border-l-2 border-gray-300 h-8"></div>
+                        </div>
+
+                        <!-- Direct Reports Grid -->
+                        <div class="grid grid-cols-4 gap-4">
+                            <!-- Human Employee 1 -->
+                            <div class="bg-white border-2 border-gray-300 rounded-lg p-3 shadow hover:shadow-lg transition-shadow">
+                                <div class="flex flex-col items-center mb-2">
+                                    <div class="w-12 h-12 bg-gradient-to-br from-purple-400 to-purple-600 rounded-full flex items-center justify-center text-lg text-white font-bold mb-2">
+                                        SC
+                                    </div>
+                                    <div class="font-semibold text-center text-sm">Sarah Chen</div>
+                                    <div class="text-xs text-gray-600 text-center">Engineering Lead</div>
+                                </div>
+                                <div class="text-xs text-gray-500 border-t pt-2">
+                                    <div class="truncate">📧 sarah@microsoft.com</div>
+                                    <div>👤 Employee</div>
+                                </div>
+                            </div>
+
+                            <!-- Human Employee 2 -->
+                            <div class="bg-white border-2 border-gray-300 rounded-lg p-3 shadow hover:shadow-lg transition-shadow">
+                                <div class="flex flex-col items-center mb-2">
+                                    <div class="w-12 h-12 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center text-lg text-white font-bold mb-2">
+                                        MJ
+                                    </div>
+                                    <div class="font-semibold text-center text-sm">Mike Johnson</div>
+                                    <div class="text-xs text-gray-600 text-center">Product Manager</div>
+                                </div>
+                                <div class="text-xs text-gray-500 border-t pt-2">
+                                    <div class="truncate">📧 mike@microsoft.com</div>
+                                    <div>👤 Employee</div>
+                                </div>
+                            </div>
+
+                            <!-- Human Employee 3 -->
+                            <div class="bg-white border-2 border-gray-300 rounded-lg p-3 shadow hover:shadow-lg transition-shadow">
+                                <div class="flex flex-col items-center mb-2">
+                                    <div class="w-12 h-12 bg-gradient-to-br from-pink-400 to-pink-600 rounded-full flex items-center justify-center text-lg text-white font-bold mb-2">
+                                        LW
+                                    </div>
+                                    <div class="font-semibold text-center text-sm">Lisa Wang</div>
+                                    <div class="text-xs text-gray-600 text-center">Design Lead</div>
+                                </div>
+                                <div class="text-xs text-gray-500 border-t pt-2">
+                                    <div class="truncate">📧 lisa@microsoft.com</div>
+                                    <div>👤 Employee</div>
+                                </div>
+                            </div>
+
+                            <!-- AI Agent User - NEW -->
+                            <div class="bg-gradient-to-br from-blue-50 to-indigo-50 border-2 border-blue-500 rounded-lg p-3 shadow-lg hover:shadow-xl transition-shadow relative">
+                                <div class="absolute -top-2 -right-2 bg-green-500 text-white text-xs px-2 py-1 rounded-full font-bold">
+                                    NEW
+                                </div>
+                                <div class="flex flex-col items-center mb-2">
+                                    <div class="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-2xl mb-2">
+                                        🤖
+                                    </div>
+                                    <div class="font-bold text-center text-sm text-blue-900">Project Assistant</div>
+                                    <div class="text-xs text-blue-700 text-center">AI Agent - PA</div>
+                                </div>
+                                <div class="text-xs text-gray-700 border-t border-blue-200 pt-2">
+                                    <div class="truncate font-semibold">📧 pays@microsoft.com</div>
+                                    <div>🤖 AI Agent User</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Legend -->
+                        <div class="mt-6 pt-4 border-t border-gray-200">
+                            <div class="flex items-center justify-center gap-6 text-sm">
+                                <div class="flex items-center gap-2">
+                                    <div class="w-3 h-3 bg-gray-300 rounded-full"></div>
+                                    <span>Human Employee</span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <div class="w-3 h-3 bg-blue-500 rounded-full"></div>
+                                    <span class="font-semibold">AI Agent User</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <h4 class="font-bold mb-2">📋 Agent User Details</h4>
+                        <div class="grid grid-cols-2 gap-3 text-sm">
+                            <div><strong>Display Name:</strong> Project Assistant (PA)</div>
+                            <div><strong>Email:</strong> pays@microsoft.com</div>
+                            <div><strong>Manager:</strong> Mine Tokus (minetok@microsoft.com)</div>
+                            <div><strong>Type:</strong> M365 Agent User</div>
+                            <div><strong>Department:</strong> Project Syd Team</div>
+                            <div><strong>Status:</strong> <span class="text-green-600 font-semibold">Active</span></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase2() {
+            return `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <h2 class="text-3xl font-bold mb-6">Phase 2: Agent Configuration</h2>
+                    <p class="text-gray-600 mb-8">Select specialized declarative agents to assign to your AI teammate</p>
+
+                    <div class="bg-blue-50 border-2 border-blue-200 rounded-lg p-6 mb-6">
+                        <div class="flex items-center gap-4">
+                            <div class="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center text-3xl">
+                                🤖
+                            </div>
+                            <div>
+                                <h3 class="text-xl font-bold">Project Assistant (PA)</h3>
+                                <p class="text-gray-600">pays@microsoft.com</p>
+                                <p class="text-sm text-gray-500">Reports to: Mine Tokus (minetok@microsoft.com)</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white border-2 border-gray-200 rounded-lg p-6 mb-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="text-xl font-bold">📚 Available Declarative Agents</h3>
+                            <span class="px-3 py-1 bg-blue-100 text-blue-800 text-sm font-semibold rounded-full">
+                                Select Multiple
+                            </span>
+                        </div>
+                        <p class="text-sm text-gray-600 mb-4">Choose one or more specialized agents for this role. You can select any combination that fits your needs. These agents will work under the PA to accomplish assigned tasks.</p>
+
+                        <div class="grid grid-cols-2 gap-4" id="agentSelectionGrid">
+                            ${Object.values(agents).map(agent => `
+                                <div class="agent-card bg-gray-50 border-2 border-gray-300 rounded-lg p-4 cursor-pointer hover:border-blue-500 hover:bg-blue-50 transition-all"
+                                     onclick="toggleAgentSelection('${agent.id}')"
+                                     id="agent-${agent.id}">
+                                    <div class="flex items-start gap-3 mb-3">
+                                        <input type="checkbox" class="w-5 h-5 mt-1" id="checkbox-${agent.id}" onchange="event.stopPropagation(); toggleAgentSelection('${agent.id}')">
+                                        <div class="flex-1">
+                                            <div class="flex items-center gap-2 mb-2">
+                                                <div class="text-3xl">${agent.icon}</div>
+                                                <div class="font-bold text-lg">${agent.name}</div>
+                                            </div>
+                                            <div class="text-xs text-gray-500 mb-2">Type: ${agent.type}</div>
+                                        </div>
+                                    </div>
+                                    <div class="text-sm text-gray-700 mb-2">
+                                        <strong>Capabilities:</strong>
+                                    </div>
+                                    <div class="text-sm text-gray-600">
+                                        ${agent.capabilities.map(c => `<div>• ${c}</div>`).join('')}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <div class="bg-yellow-50 border-2 border-yellow-200 rounded-lg p-4 mb-4">
+                        <div class="flex items-start gap-2">
+                            <span class="text-xl">💡</span>
+                            <div class="text-sm">
+                                <strong>Tip:</strong> You can select multiple agents to give your PA diverse capabilities.
+                                Click on any card or checkbox to add/remove agents from your selection.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-green-50 border-2 border-green-200 rounded-lg p-4 mb-6" id="selectionSummary" style="display: none;">
+                        <h4 class="font-bold mb-2">✓ Selected Declarative Agents (<span id="selectedCount">0</span>)</h4>
+                        <div id="selectedList" class="text-sm text-gray-700"></div>
+                    </div>
+
+                    <div class="flex gap-3 justify-end">
+                        <button onclick="confirmAgentSelection()" id="confirmAgentsBtn" class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
+                            Confirm & Assign Agents
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase3() {
+            conversationMessages = [
+                { type: 'system', text: '💡 Note: You can interact with your AI agent through Email, Microsoft Teams, or the Copilot app. The agent can work on multiple goals in parallel.' },
+                { type: 'user', text: 'Send a weekly status report for Project Syd' },
+                { type: 'dw', text: 'I understand. This is a recurring, long-running task that requires coordination with multiple stakeholders and artifact creation. Let me propose a multi-task execution plan.' },
+                { type: 'dw', text: 'Here is the plan I will follow for the weekly status report:', list: [
+                    'T0: Weekly Status Report (Recurring)',
+                    'T1: Research stakeholders (Research Agent)',
+                    'T2: Approval Gate - Review stakeholder list',
+                    'T3: Collect status updates via email (Async)',
+                    'T3.B: Create ADO Epic & Work Items (ADO Agent)',
+                    'T4: Draft report in Loop (Reporter Agent)',
+                    'T3.A: Review needs attention tasks (Manager)',
+                    'T4.R: Review draft + distribution list (Manager)',
+                    'T5: Send final report (Email Agent)',
+                    'T5.Q: Q&A Session with broad group',
+                    'T6: Save artifacts & insights for reuse'
+                ]},
+                { type: 'dw', text: 'Please review and approve this plan, or suggest any changes.' }
+            ];
+
+            setTimeout(() => {
+                document.getElementById('editPlanBtn').classList.remove('hidden');
+            }, 2000);
+
+            return `
+                <div class="grid grid-cols-2 gap-6">
+                    <div class="bg-white rounded-lg shadow-lg p-6">
+                        <h2 class="text-2xl font-bold mb-4">💬 Conversation with Digital Worker</h2>
+                        <div class="space-y-3" id="conversation">
+                            ${conversationMessages.map((msg, i) => `
+                                <div class="chat-message ${msg.type}" style="animation-delay: ${i * 0.5}s">
+                                    <div class="font-semibold mb-1">${msg.type === 'user' ? 'Manager' : 'PA Digital Worker'}</div>
+                                    <div>${msg.text}</div>
+                                    ${msg.list ? `
+                                        <ul class="mt-2 space-y-1">
+                                            ${msg.list.map(item => `<li>• ${item}</li>`).join('')}
+                                        </ul>
+                                    ` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                        <div class="mt-6 flex gap-3">
+                            <button id="editPlanBtn" onclick="editPlan()" class="hidden px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                Edit Plan
+                            </button>
+                            <button onclick="approvePlan()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                Approve Plan
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow-lg p-6">
+                        <h2 class="text-2xl font-bold mb-4">📋 Proposed Task Plan</h2>
+                        <div class="space-y-2 max-h-[600px] overflow-y-auto">
+                            ${currentTaskGraph.map(task => `
+                                <div class="border border-gray-200 rounded-lg p-3">
+                                    <div class="font-semibold">${task.id}: ${task.name}</div>
+                                    <div class="text-sm text-gray-600">${task.description}</div>
+                                    <div class="flex gap-2 mt-2">
+                                        <span class="px-2 py-1 bg-${getTaskColor(task.type)}-100 text-${getTaskColor(task.type)}-800 text-xs rounded">
+                                            ${task.type.toUpperCase().replace('-', ' ')}
+                                        </span>
+                                        <span class="px-2 py-1 bg-gray-100 text-gray-800 text-xs rounded">
+                                            ${getAssigneeLabel(task)}
+                                        </span>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase4() {
+            return `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <h2 class="text-3xl font-bold mb-6">Phase 4: Task Graph for Goal</h2>
+                    <p class="text-gray-600 mb-6">This task graph is assigned to <strong>Goal: "Weekly Status Report for Project Syd"</strong></p>
+
+                    <div class="bg-blue-50 border-2 border-blue-200 rounded-lg p-4 mb-6">
+                        <div class="flex items-start gap-3">
+                            <span class="text-2xl">🎯</span>
+                            <div class="text-sm">
+                                <div class="font-bold mb-2">Goal-Based Execution</div>
+                                <div class="text-gray-700">
+                                    • This task graph executes the weekly status report goal<br>
+                                    • Multiple goals can be scheduled and run asynchronously in parallel<br>
+                                    • Each goal has its own task graph with independent execution<br>
+                                    • Agent can manage multiple goals simultaneously
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p class="text-gray-600 mb-8">Hierarchical dependency graph showing execution flow</p>
+
+                    <div class="bg-gray-50 rounded-lg p-6 mb-6">
+                        <div class="flex gap-4 mb-6 flex-wrap">
+                            <div class="flex items-center gap-2">
+                                <div class="w-4 h-4 bg-blue-500 rounded"></div>
+                                <span class="text-sm">Recurring</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-4 h-4 bg-orange-500 rounded"></div>
+                                <span class="text-sm">HTIL (Approval)</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-4 h-4 bg-purple-500 rounded"></div>
+                                <span class="text-sm">On-Demand</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-4 h-4 bg-green-500 rounded"></div>
+                                <span class="text-sm">Delegated</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-4 h-4 bg-red-500 rounded"></div>
+                                <span class="text-sm">Action Required</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-4 h-4 bg-yellow-500 rounded"></div>
+                                <span class="text-sm">Long-Running</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <div class="w-4 h-4 bg-gray-500 rounded"></div>
+                                <span class="text-sm">Cleanup</span>
+                            </div>
+                        </div>
+
+                        <div class="max-h-[700px] overflow-y-auto">
+                            ${renderTaskGraphHierarchy()}
+                        </div>
+                    </div>
+
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <div class="flex items-center gap-2">
+                            <span class="text-2xl">ℹ️</span>
+                            <span class="font-semibold">Task graph: 11 tasks, 2 approval gates, 1 action gate, 5 async stakeholder subtasks, Q&A phase</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase5() {
+            return `
+                <div class="grid grid-cols-3 gap-6">
+                    <div class="col-span-2 bg-white rounded-lg shadow-lg p-6">
+                        <h2 class="text-2xl font-bold mb-4">⚙️ Task Execution</h2>
+                        <div class="space-y-4 max-h-[700px] overflow-y-auto">
+                            ${renderTaskGraphHierarchy()}
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow-lg p-6">
+                        <h2 class="text-2xl font-bold mb-4">📊 Activity Feed</h2>
+                        <div class="space-y-2 max-h-[700px] overflow-y-auto" id="activityFeed">
+                            ${executionEvents.map(event => `
+                                <div class="text-sm border-l-4 border-blue-500 pl-3 py-2">
+                                    <div class="font-semibold">${event.timestamp}</div>
+                                    <div class="text-gray-600">${event.description}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase6() {
+            return `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <h2 class="text-3xl font-bold mb-6">📦 Artifacts & Organizational Assets</h2>
+                    <p class="text-gray-600 mb-8">Durable work products saved for future reuse</p>
+
+                    <div class="grid grid-cols-2 gap-6">
+                        ${artifacts.map(artifact => `
+                            <div class="border-2 border-gray-200 rounded-lg p-6 hover:border-blue-500 transition-colors">
+                                <div class="flex items-center gap-3 mb-3">
+                                    <span class="text-3xl">${getArtifactIcon(artifact.type)}</span>
+                                    <div>
+                                        <h3 class="font-bold">${artifact.name}</h3>
+                                        <p class="text-sm text-gray-600">Created by ${artifact.createdBy}</p>
+                                    </div>
+                                </div>
+                                <div class="text-sm text-gray-700 mb-3">${artifact.description || ''}</div>
+                                ${artifact.content ? `<div class="text-xs bg-gray-50 p-2 rounded mb-3 max-h-32 overflow-y-auto">${artifact.content}</div>` : ''}
+                                <div class="flex gap-2 flex-wrap">
+                                    ${artifact.reusable ? '<span class="px-2 py-1 bg-green-100 text-green-800 text-xs rounded">Reusable</span>' : ''}
+                                    ${artifact.longterm ? '<span class="px-2 py-1 bg-purple-100 text-purple-800 text-xs rounded">Long-term Asset</span>' : ''}
+                                    <span class="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded">Task ${artifact.taskId}</span>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+
+                    <div class="mt-8 bg-green-50 border border-green-200 rounded-lg p-4">
+                        <div class="flex items-center gap-2">
+                            <span class="text-2xl">✅</span>
+                            <span class="font-semibold text-green-800">Week 1 execution complete! ${artifacts.length} artifacts saved, including ADO Epic for long-term tracking.</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase7() {
+            return `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <h2 class="text-3xl font-bold mb-6">Phase 7: Goal Management & Parallel Execution</h2>
+                    <p class="text-gray-600 mb-8">View all goals assigned to your AI agent and their execution status</p>
+
+                    <div class="bg-gradient-to-r from-blue-50 to-purple-50 border-2 border-blue-200 rounded-lg p-6 mb-6">
+                        <h3 class="text-xl font-bold mb-4">🎯 Active Goals</h3>
+
+                        <!-- Goal 1: Weekly Status Report -->
+                        <div class="bg-white rounded-lg p-4 mb-4 border-2 border-green-500">
+                            <div class="flex items-start justify-between mb-3">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="px-3 py-1 bg-green-500 text-white text-xs font-bold rounded-full">RECURRING</span>
+                                        <span class="px-3 py-1 bg-blue-100 text-blue-800 text-xs font-semibold rounded">2 Runs Completed</span>
+                                    </div>
+                                    <h4 class="font-bold text-lg">Goal: Weekly Status Report for Project Syd</h4>
+                                    <p class="text-sm text-gray-600">Automated weekly coordination and reporting</p>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-2xl mb-1">✅</div>
+                                    <div class="text-xs text-gray-500">Active</div>
+                                </div>
+                            </div>
+                            <div class="border-t pt-3 space-y-2 text-sm">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-gray-700">📅 Schedule: Every Friday at 9:00 AM</span>
+                                    <span class="text-gray-500">Next: March 16, 2026</span>
+                                </div>
+                                <div class="bg-gray-50 rounded p-3">
+                                    <div class="font-semibold mb-2">Execution History:</div>
+                                    <div class="space-y-1">
+                                        <div class="flex items-center justify-between">
+                                            <span>✓ Week 1 - March 9, 2026</span>
+                                            <span class="text-green-600 font-semibold">Completed (30 min)</span>
+                                        </div>
+                                        <div class="flex items-center justify-between">
+                                            <span>✓ Week 2 - March 16, 2026</span>
+                                            <span class="text-green-600 font-semibold">Completed (18 min, 40% faster)</span>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 pt-2 border-t border-gray-300">
+                                        <button onclick="viewWeek2Learning()" class="w-full px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 font-semibold">
+                                            📈 View Learning & Improvements →
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Goal 2: Another Goal -->
+                        <div class="bg-white rounded-lg p-4 mb-4 border-2 border-orange-500">
+                            <div class="flex items-start justify-between mb-3">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="px-3 py-1 bg-orange-500 text-white text-xs font-bold rounded-full">ONE-TIME</span>
+                                        <span class="px-3 py-1 bg-yellow-100 text-yellow-800 text-xs font-semibold rounded">In Progress</span>
+                                    </div>
+                                    <h4 class="font-bold text-lg">Goal: Coordinate Q2 Planning Sessions</h4>
+                                    <p class="text-sm text-gray-600">Schedule and facilitate quarterly planning meetings</p>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-2xl mb-1">⏳</div>
+                                    <div class="text-xs text-gray-500">Running</div>
+                                </div>
+                            </div>
+                            <div class="border-t pt-3 space-y-2 text-sm">
+                                <div class="text-gray-700">📊 Task Graph: 8 tasks, 3 completed, 5 in progress</div>
+                                <div class="w-full bg-gray-200 rounded-full h-2">
+                                    <div class="bg-orange-500 h-2 rounded-full" style="width: 38%"></div>
+                                </div>
+                                <div class="text-gray-500">Started: March 15, 2026 at 2:30 PM</div>
+                                <div class="mt-3">
+                                    <button onclick="viewQ2TaskGraph()" class="w-full px-4 py-2 bg-orange-600 text-white text-sm rounded hover:bg-orange-700 font-semibold">
+                                        🔍 View Task Graph
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Goal 3: Future Goal -->
+                        <div class="bg-white rounded-lg p-4 border-2 border-gray-300">
+                            <div class="flex items-start justify-between mb-3">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="px-3 py-1 bg-gray-400 text-white text-xs font-bold rounded-full">SCHEDULED</span>
+                                        <span class="px-3 py-1 bg-gray-100 text-gray-800 text-xs font-semibold rounded">Not Started</span>
+                                    </div>
+                                    <h4 class="font-bold text-lg">Goal: Prepare Sprint Review Presentation</h4>
+                                    <p class="text-sm text-gray-600">Gather metrics and create presentation for sprint demo</p>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-2xl mb-1">📅</div>
+                                    <div class="text-xs text-gray-500">Pending</div>
+                                </div>
+                            </div>
+                            <div class="border-t pt-3 text-sm text-gray-500">
+                                Scheduled to start: March 17, 2026 at 10:00 AM
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-purple-50 border-2 border-purple-200 rounded-lg p-4">
+                        <div class="flex items-start gap-3">
+                            <span class="text-2xl">🔄</span>
+                            <div class="text-sm">
+                                <div class="font-bold mb-2">Parallel Execution</div>
+                                <div class="text-gray-700">
+                                    Your AI agent can execute multiple goals simultaneously. The recurring "Weekly Status Report"
+                                    runs on schedule while other goals like "Q2 Planning Sessions" execute in parallel.
+                                    Each goal maintains its own task graph and execution context.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPhase8() {
+            const week1Duration = 30;
+            const week2Duration = 18;
+            const improvement = Math.round(((week1Duration - week2Duration) / week1Duration) * 100);
+
+            return `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <h2 class="text-3xl font-bold mb-6">📈 Week 2: Learning & Improvement</h2>
+                    <p class="text-gray-600 mb-8">Demonstrating context building and efficiency gains while preserving approval gates</p>
+
+                    <div class="grid grid-cols-2 gap-6 mb-8">
+                        <div class="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg p-6">
+                            <h3 class="text-xl font-bold mb-4">⏱️ Execution Time Comparison</h3>
+                            <div class="space-y-4">
+                                <div>
+                                    <div class="text-sm text-gray-600">Week 1</div>
+                                    <div class="text-3xl font-bold text-gray-800">${week1Duration} minutes</div>
+                                </div>
+                                <div>
+                                    <div class="text-sm text-gray-600">Week 2</div>
+                                    <div class="text-3xl font-bold text-green-600">${week2Duration} minutes</div>
+                                </div>
+                                <div class="pt-4 border-t border-blue-200">
+                                    <div class="text-sm text-gray-600">Improvement</div>
+                                    <div class="text-4xl font-bold text-blue-600">${improvement}% faster</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-gradient-to-br from-green-50 to-green-100 rounded-lg p-6">
+                            <h3 class="text-xl font-bold mb-4">🎯 Optimizations Applied</h3>
+                            <div class="space-y-3">
+                                <div class="flex items-start gap-3">
+                                    <span class="text-green-600 text-xl">✓</span>
+                                    <div>
+                                        <div class="font-semibold">Faster Stakeholder Research</div>
+                                        <div class="text-sm text-gray-600">T1 completed in 1s vs 3s (still validated current list)</div>
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-3">
+                                    <span class="text-green-600 text-xl">✓</span>
+                                    <div>
+                                        <div class="font-semibold">Approval Gates Preserved</div>
+                                        <div class="text-sm text-gray-600">T2 and T4.R still require manager approval (governance maintained)</div>
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-3">
+                                    <span class="text-green-600 text-xl">✓</span>
+                                    <div>
+                                        <div class="font-semibold">ADO Epic Reuse</div>
+                                        <div class="text-sm text-gray-600">T3.B updates existing epic instead of creating new one</div>
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-3">
+                                    <span class="text-green-600 text-xl">✓</span>
+                                    <div>
+                                        <div class="font-semibold">Improved Report Quality</div>
+                                        <div class="text-sm text-gray-600">T4 draft includes timeline details and blocker section based on Q&A insights</div>
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-3">
+                                    <span class="text-green-600 text-xl">✓</span>
+                                    <div>
+                                        <div class="font-semibold">Proactive Q&A Handling</div>
+                                        <div class="text-sm text-gray-600">T5.Q FAQ section included in report, reducing questions by 60%</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-6 mb-6">
+                        <div class="bg-purple-50 border-2 border-purple-200 rounded-lg p-6">
+                            <h3 class="text-xl font-bold mb-3">🧠 Learning Context</h3>
+                            <p class="text-gray-700 mb-3">
+                                The Digital Worker has built organizational memory around the "Project Syd Weekly Status Report" workflow.
+                                This context includes stakeholder preferences, approval patterns, and Q&A insights.
+                            </p>
+                            <div class="bg-white rounded p-4 text-sm">
+                                <strong>Patterns Learned:</strong>
+                                <ul class="mt-2 space-y-1 text-gray-600">
+                                    <li>• Stakeholder list stable, but validate weekly for changes</li>
+                                    <li>• Manager approval gates are critical and must never be skipped</li>
+                                    <li>• Eve Patel may need follow-up (OOO pattern detected)</li>
+                                    <li>• ADO Epic "Project Syd - Weekly Status" is long-term artifact</li>
+                                    <li>• Common questions: timelines, blockers, test coverage</li>
+                                </ul>
+                            </div>
+                        </div>
+
+                        <div class="bg-yellow-50 border-2 border-yellow-200 rounded-lg p-6">
+                            <h3 class="text-xl font-bold mb-3">💡 Q&A Insights Applied</h3>
+                            <p class="text-gray-700 mb-3">
+                                Week 1 Q&A revealed gaps in the report. Week 2 report includes improvements:
+                            </p>
+                            <div class="bg-white rounded p-4 text-sm">
+                                <strong>Report Quality Improvements:</strong>
+                                <ul class="mt-2 space-y-1 text-gray-600">
+                                    <li>• <strong>Timeline Section:</strong> Added completion dates for each area</li>
+                                    <li>• <strong>Blockers Section:</strong> Explicit callout of impediments</li>
+                                    <li>• <strong>FAQ Section:</strong> Pre-answered common questions</li>
+                                    <li>• <strong>Next Steps:</strong> Clear action items for next week</li>
+                                    <li>• <strong>OOO Tracking:</strong> Flag stakeholders who are out of office</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <div class="flex items-center gap-2">
+                            <span class="text-2xl">🚀</span>
+                            <span class="font-semibold">Future runs will continue to optimize while preserving critical governance (approval gates, artifact tracking)</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // ==================== HELPER FUNCTIONS ====================
+
+        function renderTaskGraphHierarchy() {
+            // Group tasks by hierarchy level
+            const t0 = currentTaskGraph.find(t => t.id === 'T0');
+            const t1 = currentTaskGraph.find(t => t.id === 'T1');
+            const t2 = currentTaskGraph.find(t => t.id === 'T2');
+            const t3 = currentTaskGraph.find(t => t.id === 'T3');
+            const t3b = currentTaskGraph.find(t => t.id === 'T3.B');
+            const t4 = currentTaskGraph.find(t => t.id === 'T4');
+            const t3a = currentTaskGraph.find(t => t.id === 'T3.A');
+            const t4r = currentTaskGraph.find(t => t.id === 'T4.R');
+            const t5 = currentTaskGraph.find(t => t.id === 'T5');
+            const t5q = currentTaskGraph.find(t => t.id === 'T5.Q');
+            const t6 = currentTaskGraph.find(t => t.id === 'T6');
+
+            return `
+                <div class="graph-container">
+                    <!-- Level 0: T0 -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t0)}
+                    </div>
+
+                    <!-- Level 1: T1 -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t1)}
+                    </div>
+
+                    <!-- Level 2: T2 -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t2)}
+                    </div>
+
+                    <!-- Level 3: T3 with subtasks -->
+                    <div class="graph-row">
+                        <div>
+                            ${renderTaskCard(t3)}
+                            ${t3.subtasks && t3.subtasks.length > 0 ? `
+                                <div class="subtask-container">
+                                    ${t3.subtasks.map(st => renderSubtaskCard(st)).join('')}
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+
+                    <!-- Level 4: T3.B -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t3b)}
+                    </div>
+
+                    <!-- Level 5: T4 -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t4)}
+                    </div>
+
+                    <!-- Level 6: T3.A -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t3a)}
+                    </div>
+
+                    <!-- Level 7: T4.R -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t4r)}
+                    </div>
+
+                    <!-- Level 8: T5 -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t5)}
+                    </div>
+
+                    <!-- Level 9: T5.Q -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t5q)}
+                    </div>
+
+                    <!-- Level 10: T6 -->
+                    <div class="graph-row">
+                        ${renderTaskCard(t6)}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderTaskCard(task) {
+            if (!task) return '';
+            return `
+                <div class="task-node ${task.type} ${task.status === 'in_progress' ? 'executing' : ''}" onclick="viewTaskDetails('${task.id}')">
+                    ${task.artifacts && task.artifacts.length > 0 ? `<div class="artifact-badge">${task.artifacts.length}</div>` : ''}
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="font-bold text-lg">${task.id}</span>
+                        <span class="px-2 py-1 text-xs rounded status-${task.status}">${task.status.replace('_', ' ').toUpperCase()}</span>
+                    </div>
+                    <div class="font-semibold mb-1">${task.name}</div>
+                    <div class="text-sm text-gray-600 mb-2">${task.description}</div>
+                    <div class="flex gap-2 flex-wrap">
+                        <span class="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded">
+                            ${getAssigneeLabel(task)}
+                        </span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderSubtaskCard(subtask) {
+            return `
+                <div class="task-node on-demand subtask-node">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="font-bold">${subtask.id}</span>
+                        <span class="px-2 py-1 text-xs rounded status-${subtask.status}">${subtask.status.replace('_', ' ').toUpperCase()}</span>
+                    </div>
+                    <div class="font-semibold text-sm">${subtask.name}</div>
+                    ${subtask.response ? `<div class="text-xs text-gray-600 mt-1 bg-green-50 p-2 rounded">✓ Response received</div>` : subtask.status === 'needs_attention' ? `<div class="text-xs text-red-600 mt-1 bg-red-50 p-2 rounded">⚠️ No response</div>` : ''}
+                </div>
+            `;
+        }
+
+        function getTaskColor(type) {
+            const colors = {
+                'recurring': 'blue',
+                'htil': 'orange',
+                'long-running': 'yellow',
+                'on-demand': 'purple',
+                'delegated': 'green',
+                'cleanup': 'gray',
+                'action-required': 'red'
+            };
+            return colors[type] || 'gray';
+        }
+
+        function getAssigneeLabel(task) {
+            if (task.assignedTo === 'agent' && task.assignedAgent) {
+                const agent = Object.values(agents).find(a => a.id === task.assignedAgent);
+                return agent ? `${agent.icon} ${agent.name}` : 'Agent';
+            }
+            return task.assignedTo === 'manager' ? '👤 Manager' : task.assignedTo === 'platform' ? '⚙️ Platform' : '🤖 DW';
+        }
+
+        function getArtifactIcon(type) {
+            const icons = {
+                'list': '📋',
+                'email': '✉️',
+                'document': '📄',
+                'report': '📧',
+                'ado': '📊',
+                'qa': '💬',
+                'distribution': '📮'
+            };
+            return icons[type] || '📦';
+        }
+
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        // ==================== PHASE CONTROL ====================
+
+        function updatePhaseIndicator() {
+            document.querySelectorAll('.phase-indicator').forEach((el, i) => {
+                if (i === currentPhase) {
+                    el.classList.add('text-blue-600', 'font-bold');
+                    el.classList.remove('text-gray-500');
+                } else if (i < currentPhase) {
+                    el.classList.add('text-green-600');
+                    el.classList.remove('text-gray-500');
+                } else {
+                    el.classList.add('text-gray-500');
+                    el.classList.remove('text-blue-600', 'font-bold', 'text-green-600');
+                }
+            });
+        }
+
+        function nextPhase() {
+            currentPhase++;
+            updatePhaseIndicator();
+
+            const content = document.getElementById('content');
+            const nextBtn = document.getElementById('nextBtn');
+
+            switch(currentPhase) {
+                case 0:
+                    content.innerHTML = renderPhase0();
+                    nextBtn.style.display = 'none';
+                    break;
+                case 1:
+                    content.innerHTML = renderPhase1();
+                    nextBtn.textContent = 'Configure Agent';
+                    nextBtn.style.display = 'block';
+                    break;
+                case 2:
+                    content.innerHTML = renderPhase2();
+                    nextBtn.textContent = 'Assign Goal';
+                    nextBtn.style.display = 'none';
+                    selectedAgents = []; // Reset selection
+                    break;
+                case 3:
+                    content.innerHTML = renderPhase3();
+                    nextBtn.textContent = 'View Task Graph';
+                    nextBtn.style.display = 'none';
+                    break;
+                case 4:
+                    content.innerHTML = renderPhase4();
+                    nextBtn.textContent = 'Start Execution';
+                    nextBtn.style.display = 'block';
+                    break;
+                case 5:
+                    content.innerHTML = renderPhase5();
+                    nextBtn.textContent = 'View Artifacts';
+                    nextBtn.style.display = 'none';
+                    startExecution();
+                    break;
+                case 6:
+                    content.innerHTML = renderPhase6();
+                    nextBtn.textContent = 'View Week 2';
+                    nextBtn.style.display = 'block';
+                    break;
+                case 7:
+                    content.innerHTML = renderPhase7();
+                    nextBtn.textContent = 'View Week 2 Learning';
+                    nextBtn.style.display = 'block';
+                    break;
+                case 8:
+                    content.innerHTML = renderPhase8();
+                    nextBtn.textContent = 'Reset Demo';
+                    nextBtn.onclick = resetDemo;
+                    break;
+            }
+        }
+
+        function viewWeek2Learning() {
+            currentPhase = 8;
+            updatePhaseIndicator();
+            const content = document.getElementById('content');
+            const nextBtn = document.getElementById('nextBtn');
+            content.innerHTML = renderPhase8();
+            nextBtn.textContent = 'Reset Demo';
+            nextBtn.onclick = resetDemo;
+            nextBtn.style.display = 'block';
+        }
+
+        function viewQ2TaskGraph() {
+            const modal = document.getElementById('modal');
+            const modalContent = document.getElementById('modalContent');
+
+            modalContent.innerHTML = `
+                <div class="bg-white rounded-lg p-6 max-w-4xl mx-auto">
+                    <h2 class="text-2xl font-bold mb-4">🎯 Goal: Coordinate Q2 Planning Sessions</h2>
+                    <p class="text-gray-600 mb-6">Task graph showing planning coordination workflow</p>
+
+                    <div class="space-y-3 max-h-[500px] overflow-y-auto">
+                        <!-- Task Graph -->
+                        <div class="graph-container">
+                            <!-- Root Task -->
+                            <div class="graph-row">
+                                <div class="task-node recurring" style="margin: 0 auto;">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q0: Q2 Planning Coordination</span>
+                                        <span class="status-in_progress px-2 py-1 text-xs rounded">IN PROGRESS</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Master task for Q2 planning sessions</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded">ONE-TIME</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Level 1 Tasks -->
+                            <div class="graph-row grid grid-cols-2 gap-4">
+                                <div class="task-node delegated">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q1: Identify Participants</span>
+                                        <span class="status-complete px-2 py-1 text-xs rounded">COMPLETE</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Research & compile stakeholder list</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-green-100 text-green-800 rounded">Research Agent</span>
+                                    </div>
+                                </div>
+
+                                <div class="task-node htil">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q2: Approve Participants</span>
+                                        <span class="status-complete px-2 py-1 text-xs rounded">COMPLETE</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Manager reviews participant list</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-orange-100 text-orange-800 rounded">HTIL - Manager</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Level 2 Tasks -->
+                            <div class="graph-row grid grid-cols-3 gap-3">
+                                <div class="task-node delegated">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q3: Find Meeting Times</span>
+                                        <span class="status-complete px-2 py-1 text-xs rounded">COMPLETE</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Check calendars, suggest slots</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-green-100 text-green-800 rounded">Email Agent</span>
+                                    </div>
+                                </div>
+
+                                <div class="task-node on-demand">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q4: Send Calendar Invites</span>
+                                        <span class="status-in_progress px-2 py-1 text-xs rounded">IN PROGRESS</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Create & send meeting invites</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-purple-100 text-purple-800 rounded">Email Agent</span>
+                                    </div>
+                                </div>
+
+                                <div class="task-node delegated">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q5: Create Agenda Doc</span>
+                                        <span class="status-in_progress px-2 py-1 text-xs rounded">IN PROGRESS</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Draft agenda in Loop</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-green-100 text-green-800 rounded">Reporter Agent</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Level 3 Tasks -->
+                            <div class="graph-row grid grid-cols-3 gap-3">
+                                <div class="task-node htil">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q6: Review Agenda</span>
+                                        <span class="status-created px-2 py-1 text-xs rounded">PENDING</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Manager reviews & approves agenda</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-orange-100 text-orange-800 rounded">HTIL - Manager</span>
+                                    </div>
+                                </div>
+
+                                <div class="task-node on-demand">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q7: Share Prep Materials</span>
+                                        <span class="status-created px-2 py-1 text-xs rounded">PENDING</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Send pre-read docs to participants</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-purple-100 text-purple-800 rounded">Email Agent</span>
+                                    </div>
+                                </div>
+
+                                <div class="task-node cleanup">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="font-bold text-sm">Q8: Archive Artifacts</span>
+                                        <span class="status-created px-2 py-1 text-xs rounded">PENDING</span>
+                                    </div>
+                                    <div class="text-xs text-gray-600">Save all planning docs</div>
+                                    <div class="mt-2 text-xs">
+                                        <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded">Platform</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 flex gap-3 justify-end">
+                        <button onclick="closeModal()" class="px-6 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600">
+                            Close
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            modal.style.display = 'flex';
+        }
+
+        function resetDemo() {
+            currentPhase = -1;
+            currentTaskGraph = JSON.parse(JSON.stringify(week1Tasks));
+            executionEvents = [];
+            artifacts = [];
+            conversationMessages = [];
+            distributionList = [];
+            selectedAgents = [];
+            isWeek2 = false;
+            if (executionTimer) clearTimeout(executionTimer);
+
+            const nextBtn = document.getElementById('nextBtn');
+            nextBtn.textContent = 'Start Demo';
+            nextBtn.onclick = nextPhase;
+            nextBtn.style.display = 'block';
+
+            document.getElementById('content').innerHTML = `
+                <div class="text-center py-16">
+                    <h2 class="text-4xl font-bold mb-4">Syd Platform POC Demo</h2>
+                    <p class="text-xl text-gray-600 mb-8">TPM Weekly Status Report Scenario</p>
+                    <p class="text-gray-500">Click "Start Demo" to begin the walkthrough</p>
+                </div>
+            `;
+
+            updatePhaseIndicator();
+        }
+
+        // ==================== INTERACTIONS ====================
+
+        function toggleAgentSelection(agentId) {
+            const checkbox = document.getElementById(`checkbox-${agentId}`);
+            const card = document.getElementById(`agent-${agentId}`);
+
+            // Toggle selection
+            if (selectedAgents.includes(agentId)) {
+                selectedAgents = selectedAgents.filter(id => id !== agentId);
+                checkbox.checked = false;
+                card.classList.remove('border-blue-500', 'bg-blue-50');
+                card.classList.add('border-gray-300', 'bg-gray-50');
+            } else {
+                selectedAgents.push(agentId);
+                checkbox.checked = true;
+                card.classList.remove('border-gray-300', 'bg-gray-50');
+                card.classList.add('border-blue-500', 'bg-blue-50');
+            }
+
+            updateAgentSelectionUI();
+        }
+
+        function updateAgentSelectionUI() {
+            const summary = document.getElementById('selectionSummary');
+            const confirmBtn = document.getElementById('confirmAgentsBtn');
+            const countSpan = document.getElementById('selectedCount');
+            const listDiv = document.getElementById('selectedList');
+
+            if (selectedAgents.length > 0) {
+                summary.style.display = 'block';
+                confirmBtn.disabled = false;
+                countSpan.textContent = selectedAgents.length;
+
+                const selectedAgentNames = selectedAgents.map(id => {
+                    const agent = Object.values(agents).find(a => a.id === id);
+                    return `${agent.icon} ${agent.name}`;
+                }).join(', ');
+
+                listDiv.textContent = selectedAgentNames;
+            } else {
+                summary.style.display = 'none';
+                confirmBtn.disabled = true;
+                countSpan.textContent = '0';
+                listDiv.textContent = '';
+            }
+        }
+
+        function confirmAgentSelection() {
+            if (selectedAgents.length === 0) {
+                alert('Please select at least one sub-agent to assign.');
+                return;
+            }
+
+            // Show confirmation
+            const agentNames = selectedAgents.map(id => {
+                const agent = Object.values(agents).find(a => a.id === id);
+                return agent.name;
+            }).join(', ');
+
+            const content = document.getElementById('content');
+            content.innerHTML = `
+                <div class="bg-white rounded-lg shadow-lg p-8">
+                    <div class="text-center mb-8">
+                        <div class="text-6xl mb-4">✅</div>
+                        <h2 class="text-3xl font-bold mb-4">Agent Configuration Complete</h2>
+                        <p class="text-gray-600">Sub-agents successfully assigned to Project Assistant</p>
+                    </div>
+
+                    <div class="bg-blue-50 border-2 border-blue-200 rounded-lg p-6 mb-6">
+                        <div class="flex items-center gap-4 mb-4">
+                            <div class="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center text-3xl">
+                                🤖
+                            </div>
+                            <div>
+                                <h3 class="text-xl font-bold">Project Assistant (PA)</h3>
+                                <p class="text-gray-600">pays@microsoft.com</p>
+                                <p class="text-sm text-gray-500">Reports to: Mine Tokus (minetok@microsoft.com)</p>
+                            </div>
+                        </div>
+                        <div class="border-t border-blue-200 pt-4 mt-4">
+                            <h4 class="font-semibold mb-3">✓ Assigned Declarative Agents (${selectedAgents.length}):</h4>
+                            <div class="grid grid-cols-2 gap-4">
+                                ${selectedAgents.map(id => {
+                                    const agent = Object.values(agents).find(a => a.id === id);
+                                    return `
+                                        <div class="bg-white rounded-lg p-4 border border-blue-200">
+                                            <div class="text-3xl mb-2">${agent.icon}</div>
+                                            <div class="font-semibold">${agent.name}</div>
+                                            <div class="text-sm text-gray-600 mt-2">
+                                                ${agent.capabilities.map(c => `<div>• ${c}</div>`).join('')}
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-green-50 border border-green-200 rounded-lg p-4">
+                        <div class="flex items-center gap-2">
+                            <span class="text-2xl">✅</span>
+                            <span class="font-semibold text-green-800">Configuration saved. Your AI agent is now ready to receive task assignments.</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            // Show next button after a delay
+            setTimeout(() => {
+                document.getElementById('nextBtn').style.display = 'block';
+            }, 1000);
+        }
+
+        function editPlan() {
+            alert('Plan editing interface would allow adding/removing tasks, modifying dependencies, etc.');
+        }
+
+        function approvePlan() {
+            conversationMessages.push({
+                type: 'user',
+                text: 'Approved. Go ahead and execute the plan.'
+            });
+            conversationMessages.push({
+                type: 'dw',
+                text: 'Plan approved. Generating task graph...'
+            });
+
+            document.getElementById('conversation').innerHTML = conversationMessages.map((msg, i) => `
+                <div class="chat-message ${msg.type}">
+                    <div class="font-semibold mb-1">${msg.type === 'user' ? 'Manager' : msg.type === 'system' ? 'System' : 'PA Digital Worker'}</div>
+                    <div>${msg.text}</div>
+                    ${msg.list ? `
+                        <ul class="mt-2 space-y-1">
+                            ${msg.list.map(item => `<li>• ${item}</li>`).join('')}
+                        </ul>
+                    ` : ''}
+                </div>
+            `).join('');
+
+            setTimeout(() => {
+                nextPhase();
+            }, 1500);
+        }
+
+        function viewTaskDetails(taskId) {
+            const task = currentTaskGraph.find(t => t.id === taskId);
+            if (task) {
+                alert(`Task: ${task.name}\n\nDescription: ${task.description}\n\nStatus: ${task.status}\n\nAssigned to: ${getAssigneeLabel(task)}\n\nArtifacts: ${task.artifacts.length}`);
+            }
+        }
+
+        // ==================== EXECUTION ENGINE ====================
+
+        async function startExecution() {
+            addEvent('Execution started for Weekly Status Report');
+
+            await executeTask('T0');
+            await executeTask('T1');
+            await showApprovalGate('T2');
+        }
+
+        async function executeTask(taskId) {
+            const task = currentTaskGraph.find(t => t.id === taskId);
+            if (!task) return;
+
+            task.status = 'in_progress';
+            addEvent(`${task.id} started: ${task.name}`);
+            updateTaskGraphUI();
+
+            await sleep(task.duration || 2000);
+
+            if (taskId === 'T1') {
+                task.artifacts = [{ id: 'artifact-1', name: 'Stakeholder List', type: 'list' }];
+                addEvent(`${task.id} completed: Identified ${stakeholders.length} stakeholders`);
+            } else if (taskId === 'T3') {
+                for (let subtask of task.subtasks) {
+                    subtask.status = 'in_progress';
+                    updateTaskGraphUI();
+                    await sleep(1000);
+                    subtask.status = subtask.response ? 'complete' : 'needs_attention';
+                    addEvent(`${subtask.id}: Email sent to ${subtask.name.replace('Email ', '')}`);
+                    if (subtask.response) {
+                        addEvent(`${subtask.id}: Response received (async)`);
+                    } else {
+                        addEvent(`${subtask.id}: Waiting for response (async)`);
+                    }
+                    updateTaskGraphUI();
+                }
+                task.artifacts = [
+                    { id: 'artifact-2', name: 'Outreach Emails', type: 'email' },
+                    { id: 'artifact-3', name: 'Status Responses', type: 'list' }
+                ];
+                addEvent(`${task.id} completed: Emails sent to 5 stakeholders (responses will arrive async)`);
+            } else if (taskId === 'T3.B') {
+                task.artifacts = [{ id: 'artifact-4', name: 'ADO Epic: Project Syd - Weekly Status', type: 'ado' }];
+                addEvent(`${task.id} completed: Created ADO Epic with 4 work items from stakeholder updates`);
+            } else if (taskId === 'T4') {
+                task.artifacts = [{ id: 'artifact-5', name: 'Loop Draft Document', type: 'document' }];
+                addEvent(`${task.id} completed: Draft created in Loop`);
+            } else if (taskId === 'T5') {
+                task.artifacts = [{ id: 'artifact-6', name: 'Final Status Report', type: 'report' }];
+                addEvent(`${task.id} completed: Report sent to distribution list: ${distributionList.join(', ')}`);
+            } else if (taskId === 'T5.Q') {
+                task.artifacts = [{ id: 'artifact-7', name: 'Q&A Transcript & Insights', type: 'qa' }];
+                addEvent(`${task.id} started: Broad group asking questions about the report`);
+                await sleep(2000);
+                addEvent(`${task.id}: ${week1QandA.length} questions received and answered`);
+                await sleep(2000);
+                addEvent(`${task.id} completed: Insights captured for report quality improvement`);
+            } else if (taskId === 'T6') {
+                artifacts = [
+                    { id: 'a1', name: 'Stakeholder List', type: 'list', taskId: 'T1', createdBy: 'Research Agent', reusable: true, description: 'List of 5 key stakeholders for Project Syd' },
+                    { id: 'a2', name: 'Outreach Emails', type: 'email', taskId: 'T3', createdBy: 'Email Agent', reusable: false, description: '5 personalized status request emails' },
+                    { id: 'a3', name: 'Status Updates', type: 'list', taskId: 'T3', createdBy: 'Email Agent', reusable: false, description: 'Collected responses from 4 stakeholders', content: stakeholders.filter(s => s.id !== 'eve').map(s => `${s.name}: Updates received`).join('<br>') + '<br>Eve Patel: No response (OOO)' },
+                    { id: 'a4', name: 'ADO Epic: Project Syd - Weekly Status', type: 'ado', taskId: 'T3.B', createdBy: 'ADO Creator Agent', reusable: true, longterm: true, description: 'Azure DevOps Epic tracking all Project Syd work items', content: 'Work Items:<br>• WI-101: Auth module completion (Alice)<br>• WI-102: UI implementation (Bob)<br>• WI-103: Beta testing setup (Carol)<br>• WI-104: Test coverage improvement (David)' },
+                    { id: 'a5', name: 'Loop Draft Workspace', type: 'document', taskId: 'T4', createdBy: 'Reporter Agent', reusable: true, description: 'Collaborative draft with manager edits' },
+                    { id: 'a6', name: 'Distribution List', type: 'distribution', taskId: 'T4.R', createdBy: 'Manager', reusable: true, description: 'Approved distribution list for weekly reports', content: distributionList.join('<br>') },
+                    { id: 'a7', name: 'Final Weekly Report', type: 'report', taskId: 'T5', createdBy: 'Email Agent', reusable: false, description: 'Approved and sent status report' },
+                    { id: 'a8', name: 'Q&A Transcript & Insights', type: 'qa', taskId: 'T5.Q', createdBy: 'PA Digital Worker', reusable: true, longterm: true, description: 'Questions from broad group and insights for improvement', content: week1QandA.map(qa => `<strong>${qa.from}:</strong> ${qa.question}<br><em>Answer: ${qa.answer}</em>`).join('<br><br>') + '<br><br><strong>Insights:</strong><br>• Add timeline section<br>• Include blockers explicitly<br>• Pre-answer common questions' }
+                ];
+                addEvent(`${task.id} completed: ${artifacts.length} artifacts archived (2 long-term assets: ADO Epic, Q&A Insights)`);
+            } else {
+                addEvent(`${task.id} completed`);
+            }
+
+            task.status = 'complete';
+            updateTaskGraphUI();
+        }
+
+        async function showApprovalGate(taskId) {
+            const task = currentTaskGraph.find(t => t.id === taskId);
+            if (!task) return;
+
+            task.status = 'awaiting_approval';
+            addEvent(`${task.id}: Waiting for manager approval`);
+            updateTaskGraphUI();
+
+            const modal = document.getElementById('approvalModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalContent = document.getElementById('modalContent');
+            const modalActions = document.getElementById('modalActions');
+
+            if (taskId === 'T2') {
+                modalTitle.textContent = '🔔 Approval Required: Stakeholder List';
+                modalContent.innerHTML = `
+                    <p class="mb-4">The Research Agent has identified the following stakeholders for the weekly status report:</p>
+                    <ul class="space-y-2">
+                        ${stakeholders.map(s => `
+                            <li class="flex items-center gap-2 p-2 bg-gray-50 rounded">
+                                <span class="font-semibold">${s.name}</span>
+                                <span class="text-gray-600">- ${s.role}</span>
+                            </li>
+                        `).join('')}
+                    </ul>
+                    <p class="mt-4 text-sm text-gray-600">Approve to proceed with email outreach?</p>
+                `;
+                modalActions.innerHTML = `
+                    <button onclick="rejectApproval()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                        Reject
+                    </button>
+                    <button onclick="approveApproval()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        Approve
+                    </button>
+                `;
+            } else if (taskId === 'T3.A') {
+                modalTitle.textContent = '⚠️ Action Required: Review Async Responses';
+                modalContent.innerHTML = `
+                    <p class="mb-4">Email responses have arrived asynchronously. Review any issues before approving the draft:</p>
+                    <div class="space-y-3">
+                        <div class="bg-green-50 border border-green-200 rounded-lg p-3">
+                            <h4 class="font-bold text-green-800 mb-2">✓ Responses Received (4/5)</h4>
+                            <ul class="text-sm space-y-1">
+                                <li>• Alice Chen: Authentication module update</li>
+                                <li>• Bob Martinez: UI design progress</li>
+                                <li>• Carol Wong: Beta testing timeline</li>
+                                <li>• David Kim: QA coverage status</li>
+                            </ul>
+                        </div>
+                        <div class="bg-red-50 border-2 border-red-200 rounded-lg p-3">
+                            <h4 class="font-bold text-red-800 mb-2">⚠️ No Response</h4>
+                            <p class="text-sm"><strong>Eve Patel (DevOps Lead)</strong> has not responded to the status request.</p>
+                        </div>
+                    </div>
+                    <p class="mt-4 text-sm text-gray-600">How would you like to proceed?</p>
+                `;
+                modalActions.innerHTML = `
+                    <button onclick="skipNeedsAttention()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                        Skip & Proceed
+                    </button>
+                    <button onclick="retryNeedsAttention()" class="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600">
+                        Re-ping Eve
+                    </button>
+                    <button onclick="manualFollowup()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        Manual Follow-up
+                    </button>
+                `;
+            } else if (taskId === 'T4.R') {
+                modalTitle.textContent = '🔔 Approval Required: Draft Report + Distribution List';
+                modalContent.innerHTML = `
+                    <div class="mb-4 flex items-center justify-between">
+                        <p class="text-sm text-gray-700">The Reporter Agent has created a draft status report in Loop. Review and edit as needed:</p>
+                        <button onclick="openLoopDraft()" class="px-3 py-1 bg-blue-100 text-blue-700 text-sm rounded hover:bg-blue-200 flex items-center gap-1">
+                            <span>📄</span> Open in Loop
+                        </button>
+                    </div>
+
+                    <div class="bg-white border-2 border-gray-300 rounded-lg p-4 max-h-96 overflow-y-auto mb-4" id="draftReport">
+                        <div class="mb-4 pb-3 border-b-2 border-gray-200">
+                            <h3 class="text-xl font-bold mb-1" contenteditable="true" id="reportTitle">Project Syd - Weekly Status Report</h3>
+                            <p class="text-sm text-gray-500" contenteditable="true">Week of March 9, 2026 | Prepared by PA (pays@microsoft.com)</p>
+                        </div>
+
+                        <div class="space-y-4 text-sm">
+                            <!-- Executive Summary -->
+                            <div>
+                                <h4 class="font-bold text-blue-900 mb-2 flex items-center gap-2">
+                                    <span>📋</span> Executive Summary
+                                </h4>
+                                <p class="text-gray-700 leading-relaxed" contenteditable="true" id="execSummary">
+                                    Project Syd is progressing well with authentication module nearing completion (80%).
+                                    UI designs have been approved and implementation is underway. Beta testing is scheduled
+                                    for next Friday. Test coverage is at 75% with target of 85% by next week. DevOps update pending.
+                                </p>
+                            </div>
+
+                            <!-- Milestones -->
+                            <div>
+                                <h4 class="font-bold text-blue-900 mb-2 flex items-center gap-2">
+                                    <span>🎯</span> Milestones
+                                </h4>
+                                <div contenteditable="true" id="milestones" class="space-y-1 text-gray-700">
+                                    <div>• ✅ <strong>Completed:</strong> UI Design Approval (March 5)</div>
+                                    <div>• 🔄 <strong>In Progress:</strong> Authentication Module (80% complete, due March 15)</div>
+                                    <div>• 🔄 <strong>In Progress:</strong> Test Coverage Improvement (75% → 85%, due March 12)</div>
+                                    <div>• 📅 <strong>Upcoming:</strong> Beta Testing Launch (March 16)</div>
+                                </div>
+                            </div>
+
+                            <!-- Team Progress -->
+                            <div>
+                                <h4 class="font-bold text-blue-900 mb-2 flex items-center gap-2">
+                                    <span>📊</span> Team Progress
+                                </h4>
+                                <div contenteditable="true" id="teamProgress" class="space-y-2 text-gray-700">
+                                    <div><strong>Engineering (Alice Chen):</strong> Authentication module 80% complete, on track for March 15 delivery</div>
+                                    <div><strong>Design (Bob Martinez):</strong> UI designs approved, implementing components this week</div>
+                                    <div><strong>Product (Carol Wong):</strong> Beta testing scheduled for next Friday, user recruitment complete</div>
+                                    <div><strong>QA (David Kim):</strong> Test coverage at 75%, targeting 85% by end of week</div>
+                                    <div><strong>DevOps (Eve Patel):</strong> <span class="text-orange-600">No update received - following up</span></div>
+                                </div>
+                            </div>
+
+                            <!-- Risks & Issues -->
+                            <div>
+                                <h4 class="font-bold text-red-900 mb-2 flex items-center gap-2">
+                                    <span>⚠️</span> Risks & Issues
+                                </h4>
+                                <div contenteditable="true" id="risks" class="space-y-1 text-gray-700">
+                                    <div>• <span class="text-red-600 font-semibold">MEDIUM:</span> DevOps lead unresponsive - may impact deployment timeline</div>
+                                    <div>• <span class="text-yellow-600 font-semibold">LOW:</span> Test coverage gap (75% vs 85% target) - plan in place to close</div>
+                                    <div>• <span class="text-green-600 font-semibold">MITIGATED:</span> UI design delays resolved with approval</div>
+                                </div>
+                            </div>
+
+                            <!-- Help Needed -->
+                            <div>
+                                <h4 class="font-bold text-purple-900 mb-2 flex items-center gap-2">
+                                    <span>🤝</span> Help Needed
+                                </h4>
+                                <div contenteditable="true" id="helpNeeded" class="space-y-1 text-gray-700">
+                                    <div>• <strong>From Leadership:</strong> Approval needed for beta testing budget ($5K)</div>
+                                    <div>• <strong>From DevOps:</strong> Need Eve Patel to provide infrastructure update</div>
+                                    <div>• <strong>From QA:</strong> Additional testing resources to close coverage gap faster</div>
+                                </div>
+                            </div>
+
+                            <!-- ADO Links -->
+                            <div class="bg-blue-50 border border-blue-200 rounded p-3">
+                                <h4 class="font-bold text-blue-900 mb-2 flex items-center gap-2">
+                                    <span>📊</span> Azure DevOps References
+                                </h4>
+                                <div class="space-y-1 text-xs">
+                                    <div>
+                                        <strong>Epic:</strong>
+                                        <a href="#" class="text-blue-600 hover:underline" onclick="event.preventDefault(); alert('Would open: https://dev.azure.com/microsoft/ProjectSyd/_workitems/edit/12345')">
+                                            Project Syd - Weekly Status #12345
+                                        </a>
+                                    </div>
+                                    <div class="ml-4 space-y-1 text-gray-600">
+                                        <div>↳ <a href="#" class="text-blue-600 hover:underline" onclick="event.preventDefault()">WI-101: Auth module completion</a> (Alice)</div>
+                                        <div>↳ <a href="#" class="text-blue-600 hover:underline" onclick="event.preventDefault()">WI-102: UI implementation</a> (Bob)</div>
+                                        <div>↳ <a href="#" class="text-blue-600 hover:underline" onclick="event.preventDefault()">WI-103: Beta testing setup</a> (Carol)</div>
+                                        <div>↳ <a href="#" class="text-blue-600 hover:underline" onclick="event.preventDefault()">WI-104: Test coverage improvement</a> (David)</div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <a href="#" class="text-blue-600 hover:underline text-sm" onclick="event.preventDefault(); alert('Would open: https://dev.azure.com/microsoft/ProjectSyd/_dashboards')">
+                                            📈 View Project Dashboard
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Next Steps -->
+                            <div>
+                                <h4 class="font-bold text-blue-900 mb-2 flex items-center gap-2">
+                                    <span>➡️</span> Next Steps
+                                </h4>
+                                <div contenteditable="true" id="nextSteps" class="space-y-1 text-gray-700">
+                                    <div>1. Complete authentication module testing (by March 15)</div>
+                                    <div>2. Implement UI components from approved designs (ongoing)</div>
+                                    <div>3. Close test coverage gap to 85% (by March 12)</div>
+                                    <div>4. Follow up with Eve Patel for DevOps update (this week)</div>
+                                    <div>5. Launch beta testing (March 16)</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-yellow-50 border border-yellow-300 rounded-lg p-3 mb-4 text-sm">
+                        <div class="flex items-start gap-2">
+                            <span>✏️</span>
+                            <div>
+                                <strong>Tip:</strong> Click on any text above to edit the draft report before sending.
+                                Your changes will be saved and included in the final report.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <h4 class="font-bold mb-3">📮 Distribution List</h4>
+                        <p class="text-sm text-gray-700 mb-3">Select recipients for this report:</p>
+                        <div class="space-y-2">
+                            <label class="flex items-center gap-2">
+                                <input type="checkbox" checked onchange="updateDistributionList(this, 'All Project Stakeholders')" class="w-4 h-4">
+                                <span class="text-sm">All Project Stakeholders (Alice, Bob, Carol, David, Eve)</span>
+                            </label>
+                            <label class="flex items-center gap-2">
+                                <input type="checkbox" checked onchange="updateDistributionList(this, 'Leadership Team')" class="w-4 h-4">
+                                <span class="text-sm">Leadership Team</span>
+                            </label>
+                            <label class="flex items-center gap-2">
+                                <input type="checkbox" checked onchange="updateDistributionList(this, 'Project Syd DL')" class="w-4 h-4">
+                                <span class="text-sm">Project Syd Distribution List</span>
+                            </label>
+                        </div>
+                    </div>
+                `;
+
+                // Initialize default distribution list
+                distributionList = ['All Project Stakeholders', 'Leadership Team', 'Project Syd DL'];
+
+                modalActions.innerHTML = `
+                    <button onclick="rejectApproval()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                        Reject
+                    </button>
+                    <button onclick="approveApproval()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        Approve & Send
+                    </button>
+                `;
+            }
+
+            modal.classList.add('active');
+        }
+
+        function updateDistributionList(checkbox, value) {
+            if (checkbox.checked) {
+                if (!distributionList.includes(value)) {
+                    distributionList.push(value);
+                }
+            } else {
+                distributionList = distributionList.filter(item => item !== value);
+            }
+        }
+
+        function openLoopDraft() {
+            alert('📄 Opening draft report in Microsoft Loop...\n\nIn a real implementation, this would open the collaborative Loop workspace where you and your team can review and edit the report together in real-time.\n\nURL: https://loop.microsoft.com/spaces/project-syd/weekly-status-2026-03-09');
+        }
+
+        function approveApproval() {
+            const modal = document.getElementById('approvalModal');
+            modal.classList.remove('active');
+
+            const awaitingTask = currentTaskGraph.find(t => t.status === 'awaiting_approval');
+            if (awaitingTask) {
+                awaitingTask.status = 'complete';
+                addEvent(`${awaitingTask.id}: Approved by manager`);
+                updateTaskGraphUI();
+
+                if (awaitingTask.id === 'T2') {
+                    setTimeout(() => executeTask('T3'), 500);
+                    setTimeout(() => executeTask('T3.B'), 6000);
+                    setTimeout(() => executeTask('T4'), 10500);
+                    setTimeout(() => showApprovalGate('T3.A'), 15000);
+                } else if (awaitingTask.id === 'T3.A') {
+                    setTimeout(() => showApprovalGate('T4.R'), 500);
+                } else if (awaitingTask.id === 'T4.R') {
+                    addEvent(`T4.R: Distribution list confirmed: ${distributionList.join(', ')}`);
+                    setTimeout(() => executeTask('T5'), 500);
+                    setTimeout(() => executeTask('T5.Q'), 3000);
+                    setTimeout(() => executeTask('T6'), 10000);
+                    setTimeout(() => {
+                        addEvent('Week 1 execution complete! All artifacts saved.');
+                        document.getElementById('nextBtn').style.display = 'block';
+                    }, 11500);
+                }
+            }
+        }
+
+        function rejectApproval() {
+            const modal = document.getElementById('approvalModal');
+            modal.classList.remove('active');
+            addEvent('Approval rejected - execution paused');
+        }
+
+        function skipNeedsAttention() {
+            const modal = document.getElementById('approvalModal');
+            modal.classList.remove('active');
+
+            const task = currentTaskGraph.find(t => t.id === 'T3.A');
+            const subtask = currentTaskGraph.find(t => t.id === 'T3').subtasks.find(st => st.id === 'T3.5');
+            subtask.status = 'skipped';
+            task.status = 'complete';
+
+            addEvent('T3.A: Manager chose to skip Eve Patel (will note in report)');
+            updateTaskGraphUI();
+
+            setTimeout(() => showApprovalGate('T4.R'), 500);
+        }
+
+        function retryNeedsAttention() {
+            const modal = document.getElementById('approvalModal');
+            modal.classList.remove('active');
+
+            const task = currentTaskGraph.find(t => t.id === 'T3.A');
+
+            addEvent('T3.A: Manager chose to re-ping Eve Patel');
+            addEvent('T3.5: Follow-up email sent to Eve Patel');
+
+            setTimeout(() => {
+                addEvent('T3.5: Still no response - marking as OOO');
+                const subtask = currentTaskGraph.find(t => t.id === 'T3').subtasks.find(st => st.id === 'T3.5');
+                subtask.status = 'skipped';
+                task.status = 'complete';
+                updateTaskGraphUI();
+
+                setTimeout(() => showApprovalGate('T4.R'), 500);
+            }, 2000);
+        }
+
+        function manualFollowup() {
+            const modal = document.getElementById('approvalModal');
+            modal.classList.remove('active');
+
+            const task = currentTaskGraph.find(t => t.id === 'T3.A');
+
+            addEvent('T3.A: Manager will follow up with Eve manually');
+            addEvent('T3.5: Marked as OOO, manual follow-up scheduled');
+
+            const subtask = currentTaskGraph.find(t => t.id === 'T3').subtasks.find(st => st.id === 'T3.5');
+            subtask.status = 'skipped';
+            task.status = 'complete';
+            updateTaskGraphUI();
+
+            setTimeout(() => showApprovalGate('T4.R'), 500);
+        }
+
+        function addEvent(description) {
+            executionEvents.push({
+                timestamp: formatTime(Date.now()),
+                description: description
+            });
+
+            const feed = document.getElementById('activityFeed');
+            if (feed) {
+                feed.innerHTML = executionEvents.map(event => `
+                    <div class="text-sm border-l-4 border-blue-500 pl-3 py-2">
+                        <div class="font-semibold">${event.timestamp}</div>
+                        <div class="text-gray-600">${event.description}</div>
+                    </div>
+                `).join('');
+                feed.scrollTop = feed.scrollHeight;
+            }
+        }
+
+        function updateTaskGraphUI() {
+            const content = document.getElementById('content');
+            if (currentPhase === 5) {
+                content.innerHTML = renderPhase5();
+            }
+        }
+
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        resetDemo();
+    </script>
+</body>
+</html>
